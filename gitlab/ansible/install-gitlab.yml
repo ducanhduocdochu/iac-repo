@@ -1,0 +1,79 @@
+- hosts: gitlab
+  become: yes
+
+  vars:
+    gitlab_domain: gitlab.ducanh.io.vn
+    gitlab_version: "15.7.7-ee.0"
+
+  tasks:
+
+  - name: update apt
+    apt:
+      update_cache: yes
+
+  - name: install dependencies
+    apt:
+      name:
+        - curl
+        - openssh-server
+        - ca-certificates
+        - tzdata
+        - perl
+      state: present
+
+  - name: add gitlab repository
+    shell: |
+      curl -s https://packages.gitlab.com/install/repositories/gitlab/gitlab-ee/script.deb.sh | bash
+    args:
+      executable: /bin/bash
+
+  - name: install gitlab
+    apt:
+      name: "gitlab-ee={{ gitlab_version }}"
+      state: present
+
+  - name: create ssl directory
+    file:
+      path: /etc/gitlab/ssl
+      state: directory
+      owner: root
+      group: root
+      mode: "0700"
+
+  - name: copy origin certificate
+    copy:
+      src: files/gitlab.ducanh.io.vn.crt
+      dest: "/etc/gitlab/ssl/{{ gitlab_domain }}.crt"
+      owner: root
+      group: root
+      mode: "0644"
+
+  - name: copy origin private key
+    copy:
+      src: files/gitlab.ducanh.io.vn.key
+      dest: "/etc/gitlab/ssl/{{ gitlab_domain }}.key"
+      owner: root
+      group: root
+      mode: "0600"
+
+  - name: configure gitlab.rb
+    blockinfile:
+      path: /etc/gitlab/gitlab.rb
+      block: |
+        external_url "https://{{ gitlab_domain }}"
+        letsencrypt['enable'] = false
+        nginx['ssl_certificate'] = "/etc/gitlab/ssl/{{ gitlab_domain }}.crt"
+        nginx['ssl_certificate_key'] = "/etc/gitlab/ssl/{{ gitlab_domain }}.key"
+
+  - name: reconfigure gitlab
+    command: gitlab-ctl reconfigure
+
+  - name: restart gitlab
+    command: gitlab-ctl restart
+
+  - name: check gitlab status
+    command: gitlab-ctl status
+    register: gitlab_status
+
+  - debug:
+      var: gitlab_status.stdout_lines
